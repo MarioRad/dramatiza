@@ -4470,9 +4470,21 @@ async function agruparTalleresCertificado(items) {
 
 app.get('/api/admin/certificados', requireAuth, async (req, res, next) => {
   try {
-    const lista = await db.listarCertificados();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const offset = (page - 1) * limit;
+    const [filas, total] = await Promise.all([
+      db.listarCertificados({ limit, offset }),
+      db.contarCertificados(),
+    ]);
     res.set('Cache-Control','no-store');
-    res.json(lista.map(c=> ({ ...c, id:Number(c.id), detalle: typeof c.detalle==='string'? JSON.parse(c.detalle||'{}') : c.detalle })));
+    res.json({
+      certificados: filas.map(c=> ({ ...c, id:Number(c.id), detalle: typeof c.detalle==='string'? JSON.parse(c.detalle||'{}') : c.detalle })),
+      total,
+      page,
+      limit,
+      totalPaginas: Math.max(1, Math.ceil(total / limit)),
+    });
   } catch(e){ next(e); }
 });
 

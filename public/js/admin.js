@@ -6089,6 +6089,10 @@ function renderUltimos5(inscripciones) {
 // ── Certificados ────────────────────────────────────────────────────────
 let certElegibles = [];
 let certEmitidos = [];
+let certEmitidosPagina = 1;
+let certEmitidosTotal = 0;
+let certEmitidosTotalPaginas = 1;
+const CERT_EMITIDOS_LIMIT = 50;
 let certPonentesCache = [];
 
 async function cargarCertificados() {
@@ -6220,17 +6224,37 @@ function renderCertPonentes() {
   }
 }
 
-async function cargarCertEmitidos(){
+async function cargarCertEmitidos(opts = {}){
+  const irAPagina = Number.isInteger(opts.pagina) ? opts.pagina : certEmitidosPagina;
+  const append = opts.append === true;
+  if (!append) certEmitidosPagina = irAPagina;
+  const offset = (certEmitidosPagina - 1) * CERT_EMITIDOS_LIMIT;
   const resumen=el('resumenCertEmitidos'); if(resumen) resumen.textContent='Cargando…';
-  const r=await api('/api/admin/certificados');
+  const r=await api(`/api/admin/certificados?page=${certEmitidosPagina}&limit=${CERT_EMITIDOS_LIMIT}`);
   if(!r.ok){ if(resumen) resumen.textContent=r.data.error||'No se pudo cargar'; return; }
-  certEmitidos=r.data||[];
+  const data = r.data || {};
+  // Soporta tanto el nuevo objeto {certificados,total,...} como un array legacy
+  const paginaData = Array.isArray(data) ? data : (data.certificados || []);
+  const total = Array.isArray(data) ? paginaData.length : (Number(data.total) || 0);
+  const totalPaginas = Array.isArray(data) ? 1 : (Number(data.totalPaginas) || 1);
+  certEmitidosTotal = total;
+  certEmitidosTotalPaginas = Math.max(1, totalPaginas);
+  // Ajustar si la página pedida quedó vacía (por borrado) y hay páginas previas
+  if (!append && paginaData.length === 0 && certEmitidosPagina > 1) {
+    certEmitidosPagina = Math.max(1, certEmitidosTotalPaginas);
+    return cargarCertEmitidos();
+  }
+  if (!append) { certEmitidos = paginaData; }
+  else { certEmitidos = certEmitidos.concat(paginaData); }
   const tbody=document.querySelector('#tablaCertEmitidos tbody'); if(!tbody) return;
-  tbody.innerHTML='';
+  if (!append) tbody.innerHTML='';
   const enviados = certEmitidos.filter(c=>Number(c.envios_email)>0).length;
-  if(resumen) resumen.textContent=`Emitidos: ${certEmitidos.length} · Enviados: ${enviados}`;
-  if(certEmitidos.length===0){ const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=10;td.textContent='Aún no se emitieron certificados.';td.style.color='var(--color-texto-suave)';tr.appendChild(td);tbody.appendChild(tr);return; }
-  for(const c of certEmitidos){
+  const mostrarDesde = (certEmitidosPagina - 1) * CERT_EMITIDOS_LIMIT + 1;
+  const mostrarHasta = Math.min(mostrarDesde - 1 + paginaData.length, total);
+  if(resumen) resumen.textContent=`Emitidos: ${total} · Página ${certEmitidosPagina} de ${certEmitidosTotalPaginas} (mostrando ${mostrarDesde}-${mostrarHasta}) · Enviados: ${enviados}`;
+  renderPaginacionCertEmitidos();
+  if(total===0){ const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=10;td.textContent='Aún no se emitieron certificados.';td.style.color='var(--color-texto-suave)';tr.appendChild(td);tbody.appendChild(tr);return; }
+  for(const c of (append ? paginaData : certEmitidos)){
     const tr=document.createElement('tr');
     const tdCodigo=document.createElement('td');tdCodigo.textContent=c.codigo;tdCodigo.style.fontFamily='monospace';tdCodigo.style.fontWeight='700';
     const tdTipo=document.createElement('td');const badge=document.createElement('span');badge.className='badge badge-alim '+c.tipo;badge.textContent=c.tipo;tdTipo.appendChild(badge);
@@ -6266,7 +6290,7 @@ async function cargarCertEmitidos(){
       btnDel.disabled=true;
       const rr=await api(`/api/admin/certificados/${c.id}`,{method:'DELETE'});
       if(!rr.ok) mostrarMensaje(el('mensajeCertificados'), rr.data.error||'No se pudo eliminar','error');
-      else { mostrarMensaje(el('mensajeCertificados'), 'Eliminado','ok'); await cargarCertEmitidos(); }
+      else { mostrarMensaje(el('mensajeCertificados'), 'Eliminado','ok'); await cargarCertEmitidos({pagina: certEmitidosPagina}); }
       btnDel.disabled=false;
     });
     const btnEnviar=document.createElement('button');btnEnviar.type='button';btnEnviar.className='boton boton-chico';btnEnviar.textContent='Enviar';btnEnviar.title='Enviar por email (PDF adjunto) y WhatsApp si hay teléfono';
@@ -6284,13 +6308,35 @@ async function cargarCertEmitidos(){
         if (rr.data.whatsappEnviado) partes.push('WhatsApp');
         if (rr.data.simulado) partes.push('[SIMULADO: SMTP no configurado, registrado en log]');
         mostrarMensaje(el('mensajeCertificados'), `Certificado ${c.codigo} enviado${partes.length ? ': ' + partes.join(' + ') : ''}${rr.data.envios_email?` (envío n° ${rr.data.envios_email})`:''}`, 'ok');
-        await cargarCertEmitidos();
+        await cargarCertEmitidos({pagina: certEmitidosPagina});
       }
       btnEnviar.disabled=false;
     });
     cont.append(aPdf, btnVerif, btnEnviar, btnDel); tdAcc.appendChild(cont);
     tr.append(tdCodigo,tdTipo,tdNombre,tdDni,tdDetalle,tdQR,tdHash,tdEmitido,tdEnvio,tdAcc); tbody.appendChild(tr);
   }
+}
+
+function renderPaginacionCertEmitidos(){
+  const cont = el('paginacionCertEmitidos'); if(!cont) return;
+  cont.innerHTML='';
+  const total = certEmitidosTotal;
+  const pagina = certEmitidosPagina;
+  const totalPaginas = certEmitidosTotalPaginas;
+  const btnAnt = document.createElement('button');
+  btnAnt.type='button'; btnAnt.className='boton boton-secundario boton-chico'; btnAnt.textContent='‹ Anterior';
+  btnAnt.disabled = pagina <= 1;
+  btnAnt.addEventListener('click', ()=> cargarCertEmitidos({pagina: pagina-1}));
+  const btnSig = document.createElement('button');
+  btnSig.type='button'; btnSig.className='boton boton-secundario boton-chico'; btnSig.textContent='Siguiente ›';
+  btnSig.disabled = pagina >= totalPaginas;
+  btnSig.addEventListener('click', ()=> cargarCertEmitidos({pagina: pagina+1}));
+  const info = document.createElement('span');
+  info.style.fontSize='0.85rem'; info.style.margin='0 0.5rem';
+  info.textContent = total>0 ? `Página ${pagina} de ${totalPaginas} (${total} certificado${total===1?'':'os'})` : 'Sin certificados';
+  cont.appendChild(btnAnt);
+  cont.appendChild(info);
+  cont.appendChild(btnSig);
 }
 
 // eventos certificados
@@ -6300,7 +6346,7 @@ el('filtroCertElegible')?.addEventListener('change', renderCertAsistentes);
 el('botonActualizarCertPonentes')?.addEventListener('click', cargarCertPonentesLista);
 el('buscarCertPonente')?.addEventListener('input', renderCertPonentes);
 el('filtroCertPonenteTipo')?.addEventListener('change', renderCertPonentes);
-el('botonActualizarCertEmitidos')?.addEventListener('click', cargarCertEmitidos);
+el('botonActualizarCertEmitidos')?.addEventListener('click', () => cargarCertEmitidos({pagina: 1}));
 el('botonGuardarCertConfig')?.addEventListener('click', async ()=>{
   const btn=el('botonGuardarCertConfig');
   const est=el('certConfigEstado');

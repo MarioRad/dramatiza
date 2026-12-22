@@ -61,6 +61,7 @@ async function initPool() {
       await pool.query(`CREATE TABLE IF NOT EXISTS certificados (id SERIAL PRIMARY KEY, codigo VARCHAR(30) NOT NULL UNIQUE, tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('asistente','ponente','tallerista')), dni VARCHAR(20), ponente_id INTEGER REFERENCES ponentes(id) ON DELETE SET NULL, nombre TEXT NOT NULL, apellido TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', detalle JSONB, talleres_ids TEXT NOT NULL DEFAULT '', qr_data TEXT, hash_firma TEXT NOT NULL DEFAULT '', emitido_por TEXT NOT NULL DEFAULT '', envios_email INTEGER NOT NULL DEFAULT 0, ultimo_envio_en TIMESTAMPTZ, creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
       await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS uq_certificados_codigo ON certificados(codigo)');
       await pool.query('CREATE INDEX IF NOT EXISTS idx_certificados_dni ON certificados(dni)');
+      await pool.query('CREATE INDEX IF NOT EXISTS idx_certificados_creado_en ON certificados(creado_en DESC, id DESC)');
       await pool.query('CREATE TABLE IF NOT EXISTS taller_asistencias (id SERIAL PRIMARY KEY, dni TEXT NOT NULL, taller_id INTEGER NOT NULL REFERENCES talleres(id) ON DELETE CASCADE, bloque_id INTEGER REFERENCES programa_bloques(id) ON DELETE SET NULL, tipo TEXT NOT NULL CHECK (tipo IN (\'ingreso\',\'egreso\')), usuario TEXT, registrado_en TIMESTAMPTZ NOT NULL DEFAULT NOW())').catch(()=>{});
       await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS uq_taller_asist ON taller_asistencias (dni, taller_id, COALESCE(bloque_id, -1), tipo)').catch(()=>{});
       // 007_roles_superior_menu_taller_asistencia: operador_taller_asignaciones
@@ -2510,11 +2511,36 @@ async function eliminarNotificacion(id) {
 }
 
 // ── Certificados ────────────────────────────────────────────────────────
-async function listarCertificados() {
+// listarCertificados admite paginación opcional ({limit, offset}).
+// Nota: qr_data se excluye del listado (es pesado y solo se necesita al
+// obtener el QR individual de un certificado).
+async function listarCertificados({ limit, offset } = {}) {
   try {
-    return await query('SELECT id, codigo, tipo, dni, ponente_id, nombre, apellido, email, detalle, talleres_ids, qr_data, hash_firma, emitido_por, envios_email, ultimo_envio_en, creado_en FROM certificados ORDER BY creado_en DESC, id DESC');
+    const params = [];
+    let sql = `SELECT id, codigo, tipo, dni, ponente_id, nombre, apellido, email, detalle, talleres_ids,
+                      hash_firma, emitido_por, envios_email, ultimo_envio_en, creado_en
+               FROM certificados
+               ORDER BY creado_en DESC, id DESC`;
+    if (Number.isInteger(limit) && limit > 0) {
+      sql += ' LIMIT ?';
+      params.push(limit);
+    }
+    if (Number.isInteger(offset) && offset >= 0) {
+      sql += ' OFFSET ?';
+      params.push(offset);
+    }
+    return await query(sql, params);
   } catch (e) {
     if (e.code === '42P01') return [];
+    throw e;
+  }
+}
+async function contarCertificados() {
+  try {
+    const fila = await queryOne('SELECT COUNT(*) AS total FROM certificados');
+    return Number(fila && fila.total ? fila.total : 0);
+  } catch (e) {
+    if (e.code === '42P01') return 0;
     throw e;
   }
 }
@@ -2954,6 +2980,7 @@ module.exports = {
   actualizarNotificacion,
   eliminarNotificacion,
   listarCertificados,
+  contarCertificados,
   buscarCertificadoPorCodigo,
   buscarCertificadoPorId,
   crearCertificado,
