@@ -2597,6 +2597,85 @@ async function verificarElegibilidadAsistente(dni) {
   const elegible = faltantes.length === 0 && grupos.size > 0;
   return { elegible, inscripciones, asistencias, faltantes };
 }
+
+// Versión batch: resuelve la elegibilidad de varios DNIs en 2 consultas masivas
+// en lugar de una consulta por DNI + una consulta por inscripción (N+1).
+async function verificarElegibilidadAsistentesBatch(dnis) {
+  if (!dnis || !dnis.length) return new Map();
+  const dnisLimpios = dnis.filter(Boolean);
+  if (!dnisLimpios.length) return new Map();
+
+  const placeholders = dnisLimpios.map(() => '?').join(',');
+  const params = [...dnisLimpios];
+
+  // 1. Todas las inscripciones de estos DNIs (una sola consulta)
+  const inscripciones = await query(
+    `SELECT i.dni, i.taller_id, t.nombre, t.fecha, t.hora, COALESCE(t.pareja_id, t.id) AS main_id
+     FROM inscripciones i
+     JOIN talleres t ON t.id = i.taller_id
+     WHERE i.dni IN (${placeholders})
+     ORDER BY i.dni, t.fecha, t.hora`,
+    params
+  );
+
+  // 2. Todas las marcas de asistencia de estos DNIs (una sola consulta)
+  const marcasFilas = await query(
+    `SELECT dni, taller_id, tipo FROM taller_asistencias WHERE dni IN (${placeholders})`,
+    params
+  );
+
+  // Indexar marcas por "dni|taller_id" -> Set de tipos
+  const marcasMap = new Map();
+  for (const m of marcasFilas) {
+    const key = `${String(m.dni)}|${Number(m.taller_id)}`;
+    if (!marcasMap.has(key)) marcasMap.set(key, new Set());
+    marcasMap.get(key).add(m.tipo);
+  }
+
+  // Agrupar inscripciones por dni
+  const porDni = new Map();
+  for (const ins of inscripciones) {
+    if (!porDni.has(ins.dni)) porDni.set(ins.dni, []);
+    porDni.get(ins.dni).push(ins);
+  }
+
+  const resultado = new Map();
+  for (const [dni, lista] of porDni) {
+    const asistencias = [];
+    const grupos = new Map(); // mainId -> { nombre, completo }
+
+    for (const ins of lista) {
+      const key = `${dni}|${Number(ins.taller_id)}`;
+      const tipos = marcasMap.get(key) || new Set();
+      const tieneIngreso = tipos.has('ingreso');
+      const tieneEgreso = tipos.has('egreso');
+      const ok = tieneIngreso && tieneEgreso;
+
+      asistencias.push({
+        taller_id: Number(ins.taller_id),
+        taller: ins.nombre,
+        fecha: ins.fecha || '',
+        hora: ins.hora || '',
+        tieneIngreso,
+        tieneEgreso,
+        completo: ok,
+      });
+
+      const mainId = Number(ins.main_id) || Number(ins.taller_id);
+      if (!grupos.has(mainId)) grupos.set(mainId, { nombre: String(ins.nombre || ''), completo: false });
+      const g = grupos.get(mainId);
+      if (Number(ins.taller_id) === mainId) g.nombre = String(ins.nombre || g.nombre);
+      if (ok) g.completo = true;
+    }
+
+    const faltantes = [...grupos.values()].filter((g) => !g.completo).map((g) => g.nombre);
+    const elegible = faltantes.length === 0 && grupos.size > 0;
+
+    resultado.set(dni, { elegible, inscripciones: lista, asistencias, faltantes });
+  }
+
+  return resultado;
+}
 async function obtenerMarcasAsistenciaPorDni() {
   let filas = [];
   try {
@@ -2986,6 +3065,7 @@ module.exports = {
   crearCertificado,
   eliminarCertificado,
   verificarElegibilidadAsistente,
+  verificarElegibilidadAsistentesBatch,
   registrarEnvioCertificado,
   obtenerMarcasAsistenciaPorDni,
   expandirParejas,

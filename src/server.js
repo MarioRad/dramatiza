@@ -4496,10 +4496,16 @@ app.get('/api/admin/certificados/elegibles', requireAuth, async (req, res, next)
     // sus talleres inscriptos.
     const marcas = await db.obtenerMarcasAsistenciaPorDni();
     const conAsistencia = asistentes.filter((a) => marcas.has(String(a.dni || '').trim()));
+
+    // Batch: resuelve la elegibilidad de todos los DNIs en 2 consultas masivas
+    // en lugar de una consulta por DNI + una por inscripción (evita N+1).
+    const dnis = conAsistencia.map((a) => String(a.dni || '').trim());
+    const elegibilidad = await db.verificarElegibilidadAsistentesBatch(dnis);
+
     const out = [];
     for (const a of conAsistencia) {
       try {
-        const ver = await db.verificarElegibilidadAsistente(a.dni);
+        const ver = elegibilidad.get(a.dni) || { elegible: false, inscripciones: [], asistencias: [], faltantes: [] };
         const faltantes = ver.faltantes || [];
         out.push({
           dni: a.dni,
