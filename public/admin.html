@@ -8,6 +8,54 @@
   <link rel="stylesheet" href="/css/admin-ponentes.css">
   <link rel="stylesheet" href="/programa.css">
   <link rel="stylesheet" href="/css/dashboard.css">
+  <style>
+    /* ── Filas expansibles: asistentes certificados ── */
+    #tablaCertAsistentes .btn-expandir {
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 0.85rem;
+      padding: 2px 6px;
+      color: var(--color-texto-suave, #666);
+      line-height: 1;
+      margin-right: 6px;
+    }
+    #tablaCertAsistentes .btn-expandir.expandido { color: var(--color-principal, #0066cc); }
+    #tablaCertAsistentes tr.fila-detalle { display: none; }
+    #tablaCertAsistentes tr.fila-detalle.mostrar { display: table-row; }
+    #tablaCertAsistentes td.celda-detalle {
+      background: #f7f8fa;
+      border-top: 2px solid var(--color-borde, #ddd);
+      padding: 8px 10px;
+      font-size: 0.85rem;
+    }
+    #tablaCertAsistentes .detalle-titulo {
+      font-weight: 700;
+      margin: 6px 0 4px 0;
+      color: #333;
+      font-size: 0.9rem;
+    }
+    #tablaCertAsistentes .detalle-item {
+      margin: 3px 0;
+      padding-left: 14px;
+      position: relative;
+    }
+    #tablaCertAsistentes .detalle-item::before {
+      content: '•';
+      position: absolute;
+      left: 0;
+      color: var(--color-principal, #0066cc);
+    }
+    #tablaCertAsistentes .detalle-ok { color: #1a7a1a; font-weight: 700; }
+    #tablaCertAsistentes .detalle-no { color: #b00020; font-weight: 700; }
+    #tablaCertAsistentes .controles-expandir {
+      margin: 4px 0 6px 0;
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    #tablaCertAsistentes .controles-expandir .boton { font-size: 0.8rem; padding: 4px 8px; }
+  </style>
 </head>
 <body class="is-login">
   <div class="app-layout" id="appLayout">
@@ -811,6 +859,10 @@
               <div class="cabecera-panel" style="margin-top:0.8rem;">
                 <p class="ayuda" id="resumenCertAsistentes">Cargando asistentes…</p>
                 <button id="botonActualizarCertAsistentes" class="boton boton-secundario boton-chico" type="button">Actualizar</button>
+                <div class="controles-expandir" style="margin-left:auto; display:flex; align-items:center; gap:6px;">
+                  <button id="botonExpandirTodoAsistentes" class="boton boton-secundario boton-chico" type="button">Expandir todo</button>
+                  <button id="botonColapsarTodoAsistentes" class="boton boton-secundario boton-chico" type="button">Colapsar todo</button>
+                </div>
               </div>
               <div class="filtros-barra">
                 <div class="campo"><label for="buscarCertAsistente">Buscar DNI / nombre</label><input type="text" id="buscarCertAsistente" placeholder="30123456 o apellido…"></div>

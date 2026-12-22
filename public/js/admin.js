@@ -6144,39 +6144,75 @@ function renderCertAsistentes() {
     const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=6;td.textContent=(q||filtro)?'Sin resultados para el filtro.':'Ningún asistente con asistencias cargadas.';td.style.color='var(--color-texto-suave)';tr.appendChild(td);tbody.appendChild(tr);return;
   }
   for (const a of visibles) {
+    // ── Fila principal (siempre visible, compacta) ──
     const tr=document.createElement('tr');
+    tr.className='fila-principal';
+    tr.dataset.dni=a.dni;
+
     const tdDni=document.createElement('td');tdDni.className='celda-dni';tdDni.textContent=a.dni;
-    const tdNombre=document.createElement('td');tdNombre.textContent=`${a.apellido}, ${a.nombre}`.replace(/^,\s*/,''); tdNombre.style.fontWeight='600';
-    const tdTalleres=document.createElement('td');tdTalleres.textContent=a.talleres_nombres||'—'; tdTalleres.title=a.talleres_nombres||''; tdTalleres.style.fontSize='0.82rem';
-    const tdAsist=document.createElement('td'); tdAsist.style.fontSize='0.78rem';
-    const asist = a.asistencias||[];
-    if (!asist.length) tdAsist.textContent = a.motivo || 'Sin asistencias cargadas';
-    else {
-      const ul=document.createElement('div');
-      for (const t of asist) {
-        const linea=document.createElement('div');
-        const ok=t.completo;
-        linea.innerHTML = `${escapeHtml(t.taller)}: <span class="${ok?'encuentro-si':'encuentro-no'}">${ok?'✓ ingreso+egreso':`${t.tieneIngreso?'✓':'✕'} ingreso / ${t.tieneEgreso?'✓':'✕'} egreso`}</span>`;
-        ul.appendChild(linea);
-      }
-      tdAsist.appendChild(ul);
-    }
+    const tdNombre=document.createElement('td');tdNombre.textContent=`${a.apellido||''}, ${a.nombre||''}`.replace(/^,\s*/,''); tdNombre.style.fontWeight='600';
+
     const tdEstado=document.createElement('td');
-    const badge=document.createElement('span'); badge.className=`badge ${a.elegible?'badge-encuentro-si':'badge-encuentro-no'}`; badge.textContent=a.elegible?'✓ Elegible':'✕ No elegible'; tdEstado.appendChild(badge);
-    const tdAcc=document.createElement('td');
-    const btn=document.createElement('button'); btn.type='button'; btn.className='boton boton-chico'; btn.textContent='Generar certificado';
-    btn.disabled = !a.elegible;
-    btn.title = a.elegible? 'Generar certificado de asistencia' : (a.motivo || 'Falta ingreso+egreso en algún taller');
-    btn.addEventListener('click', async ()=>{
-      btn.disabled=true;
+    const badge=document.createElement('span'); badge.className=`badge ${a.elegible?'badge-encuentro-si':'badge-encuentro-no'}`; badge.textContent=a.elegible?'✓ Elegible':'✕ No'; tdEstado.appendChild(badge);
+
+    const tdAcc=document.createElement('td');tdAcc.style.width='140px';tdAcc.style.whiteSpace='nowrap';
+    const btnExpandir=document.createElement('button'); btnExpandir.type='button'; btnExpandir.className='btn-expandir'; btnExpandir.textContent='▶';
+    btnExpandir.title='Ver talleres y asistencia';
+    btnExpandir.addEventListener('click', (ev)=>{
+      ev.stopPropagation();
+      const detalle = tr.nextElementSibling;
+      const estaMostrando = detalle && detalle.classList.contains('mostrar');
+      if (estaMostrando) { detalle.classList.remove('mostrar'); btnExpandir.textContent='▶'; btnExpandir.classList.remove('expandido'); }
+      else { detalle.classList.add('mostrar'); btnExpandir.textContent='▼'; btnExpandir.classList.add('expandido'); }
+    });
+
+    const btnGen=document.createElement('button'); btnGen.type='button'; btnGen.className='boton boton-chico'; btnGen.textContent='Generar cert';
+    btnGen.disabled = !a.elegible;
+    btnGen.title = a.elegible? 'Generar certificado de asistencia' : (a.motivo || 'Falta ingreso+egreso en algún taller');
+    btnGen.addEventListener('click', async ()=>{
+      btnGen.disabled=true;
       const r = await api('/api/admin/certificados/generar',{method:'POST', body: JSON.stringify({ tipo:'asistente', dni: a.dni })});
       if (!r.ok) { mostrarMensaje(el('mensajeCertificados'), r.data.error||'No se pudo generar', 'error'); if (r.data.asistencias) console.log(r.data); }
       else { mostrarMensaje(el('mensajeCertificados'), `Certificado ${r.data.codigo} generado para ${a.apellido}, ${a.nombre}`, 'ok'); await cargarCertEmitidos(); }
-      btn.disabled = !a.elegible;
+      btnGen.disabled = !a.elegible;
     });
-    tdAcc.appendChild(btn);
-    tr.append(tdDni, tdNombre, tdTalleres, tdAsist, tdEstado, tdAcc);
+    tdAcc.append(btnExpandir, btnGen);
+    tr.append(tdDni, tdNombre, tdEstado, tdAcc);
     tbody.appendChild(tr);
+
+    // ── Fila de detalle (oculta por defecto) ──
+    const trDet=document.createElement('tr');
+    trDet.className='fila-detalle';
+    trDet.dataset.dni=a.dni;
+    const tdDet=document.createElement('td');
+    tdDet.colSpan=6;
+    tdDet.className='celda-detalle';
+
+    const detTit=document.createElement('div'); detTit.className='detalle-titulo'; detTit.textContent='Talleres y asistencia';
+    tdDet.appendChild(detTit);
+
+    const asist = a.asistencias||[];
+    if (!asist.length) {
+      const vacio=document.createElement('div'); vacio.className='detalle-item'; vacio.textContent = a.motivo || 'Sin asistencias cargadas'; vacio.style.color='var(--color-texto-suave)';
+      tdDet.appendChild(vacio);
+    } else {
+      for (const t of asist) {
+        const linea=document.createElement('div'); linea.className='detalle-item';
+        const ok=t.completo;
+        const estadoHtml = ok
+          ? '<span class="detalle-ok">✓ ingreso+egreso</span>'
+          : `<span class="${t.tieneIngreso?'detalle-ok':'detalle-no'}">${t.tieneIngreso?'✓':'✕'}</span> ingreso / <span class="${t.tieneEgreso?'detalle-ok':'detalle-no'}">${t.tieneEgreso?'✓':'✕'}</span> egreso`;
+        linea.innerHTML = `<strong>${escapeHtml(t.taller||'')}</strong>: ${estadoHtml}`;
+        tdDet.appendChild(linea);
+      }
+      if (a.faltantes && a.faltantes.length) {
+        const falt=document.createElement('div'); falt.className='detalle-item'; falt.style.color='#b00020'; falt.style.marginTop='6px';
+        falt.textContent = `Faltantes: ${a.faltantes.join(', ')}`;
+        tdDet.appendChild(falt);
+      }
+    }
+    trDet.appendChild(tdDet);
+    tbody.appendChild(trDet);
   }
 }
 
@@ -6343,6 +6379,14 @@ function renderPaginacionCertEmitidos(){
 el('botonActualizarCertAsistentes')?.addEventListener('click', cargarCertAsistentesElegibles);
 el('buscarCertAsistente')?.addEventListener('input', renderCertAsistentes);
 el('filtroCertElegible')?.addEventListener('change', renderCertAsistentes);
+el('botonExpandirTodoAsistentes')?.addEventListener('click', ()=>{
+  document.querySelectorAll('#tablaCertAsistentes tr.fila-detalle').forEach(r=>r.classList.add('mostrar'));
+  document.querySelectorAll('#tablaCertAsistentes .btn-expandir').forEach(b=>{b.textContent='▼';b.classList.add('expandido');});
+});
+el('botonColapsarTodoAsistentes')?.addEventListener('click', ()=>{
+  document.querySelectorAll('#tablaCertAsistentes tr.fila-detalle').forEach(r=>r.classList.remove('mostrar'));
+  document.querySelectorAll('#tablaCertAsistentes .btn-expandir').forEach(b=>{b.textContent='▶';b.classList.remove('expandido');});
+});
 el('botonActualizarCertPonentes')?.addEventListener('click', cargarCertPonentesLista);
 el('buscarCertPonente')?.addEventListener('input', renderCertPonentes);
 el('filtroCertPonenteTipo')?.addEventListener('change', renderCertPonentes);
