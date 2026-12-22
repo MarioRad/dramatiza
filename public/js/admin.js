@@ -6289,21 +6289,17 @@ async function cargarCertEmitidos(opts = {}){
   const mostrarHasta = Math.min(mostrarDesde - 1 + paginaData.length, total);
   if(resumen) resumen.textContent=`Emitidos: ${total} · Página ${certEmitidosPagina} de ${certEmitidosTotalPaginas} (mostrando ${mostrarDesde}-${mostrarHasta}) · Enviados: ${enviados}`;
   renderPaginacionCertEmitidos();
-  if(total===0){ const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=10;td.textContent='Aún no se emitieron certificados.';td.style.color='var(--color-texto-suave)';tr.appendChild(td);tbody.appendChild(tr);return; }
+  if(total===0){ const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=8;td.textContent='Aún no se emitieron certificados.';td.style.color='var(--color-texto-suave)';tr.appendChild(td);tbody.appendChild(tr);return; }
   for(const c of (append ? paginaData : certEmitidos)){
+    // ── Fila principal (compacta) ──
     const tr=document.createElement('tr');
+    tr.className='fila-principal';
+    tr.dataset.codigo=c.codigo;
+
     const tdCodigo=document.createElement('td');tdCodigo.textContent=c.codigo;tdCodigo.style.fontFamily='monospace';tdCodigo.style.fontWeight='700';
     const tdTipo=document.createElement('td');const badge=document.createElement('span');badge.className='badge badge-alim '+c.tipo;badge.textContent=c.tipo;tdTipo.appendChild(badge);
-    const tdNombre=document.createElement('td');tdNombre.textContent=`${c.apellido}, ${c.nombre}`.replace(/^,\s*/,'');
+    const tdNombre=document.createElement('td');tdNombre.textContent=`${c.apellido}, ${c.nombre}`.replace(/^,\s*/,''); tdNombre.style.fontWeight='600';
     const tdDni=document.createElement('td');tdDni.textContent=c.dni|| (c.ponente_id?`Ponente #${c.ponente_id}`:'—');tdDni.className='celda-dni';
-    const tdDetalle=document.createElement('td');tdDetalle.style.fontSize='0.78rem';tdDetalle.style.maxWidth='220px';tdDetalle.style.overflow='hidden';tdDetalle.style.textOverflow='ellipsis';
-    const det=c.detalle||{};
-    if(c.tipo==='asistente' && det.talleres) tdDetalle.textContent=det.talleres.map(t=>t.taller||t.nombre).join(', ');
-    else if(det.titulo) tdDetalle.textContent=det.titulo;
-    else tdDetalle.textContent='—';
-    tdDetalle.title=tdDetalle.textContent;
-    const tdQR=document.createElement('td');const aQR=document.createElement('a');aQR.href=`/api/admin/certificados/${encodeURIComponent(c.codigo)}/qr.png`;aQR.target='_blank';aQR.textContent='QR';aQR.className='boton boton-chico';tdQR.appendChild(aQR);
-    const tdHash=document.createElement('td');tdHash.textContent=(c.hash_firma||'').slice(0,16)+'…';tdHash.title=c.hash_firma||'';tdHash.style.fontFamily='monospace';tdHash.style.fontSize='0.72rem';
     const tdEmitido=document.createElement('td');tdEmitido.textContent=c.creado_en? formatearFecha(c.creado_en):'—';tdEmitido.style.fontSize='0.78rem';tdEmitido.title=String(c.creado_en||'');
     const tdEnvio=document.createElement('td');tdEnvio.style.fontSize='0.78rem';tdEnvio.style.whiteSpace='nowrap';
     const nEnvios=Number(c.envios_email)||0;
@@ -6313,8 +6309,23 @@ async function cargarCertEmitidos(opts = {}){
       const fUlt=c.ultimo_envio_en? formatearFecha(c.ultimo_envio_en):'';
       tdEnvio.title=`${nEnvios} envío${nEnvios===1?'':'s'}${fUlt?` · último: ${fUlt}`:''}${c.email?` · ${c.email}`:''}`;
     } else { tdEnvio.textContent='—';tdEnvio.style.color='var(--color-texto-suave)'; }
-    const tdAcc=document.createElement('td');const cont=document.createElement('div');cont.className='acciones-fila';
-    const aPdf=document.createElement('a');aPdf.href=`/api/admin/certificados/${encodeURIComponent(c.codigo)}/pdf`;aPdf.target='_blank';aPdf.textContent='Ver PDF';aPdf.className='boton boton-chico';
+
+    const tdExp=document.createElement('td');tdExp.style.width='30px';tdExp.style.textAlign='center';
+    const btnExpandir=document.createElement('button'); btnExpandir.type='button'; btnExpandir.className='btn-expandir'; btnExpandir.textContent='▶';
+    btnExpandir.title='Ver detalle';
+    btnExpandir.addEventListener('click', (ev)=>{
+      ev.stopPropagation();
+      const detalle = tr.nextElementSibling;
+      const estaMostrando = detalle && detalle.classList.contains('mostrar');
+      if (estaMostrando) { detalle.classList.remove('mostrar'); btnExpandir.textContent='▶'; btnExpandir.classList.remove('expandido'); }
+      else { detalle.classList.add('mostrar'); btnExpandir.textContent='▼'; btnExpandir.classList.add('expandido'); }
+    });
+    tdExp.appendChild(btnExpandir);
+
+    const tdAcc=document.createElement('td');tdAcc.style.width='150px';tdAcc.style.whiteSpace='nowrap';
+    const cont=document.createElement('div');cont.className='acciones-fila';
+    const aPdf=document.createElement('a');aPdf.href=`/api/admin/certificados/${encodeURIComponent(c.codigo)}/pdf`;aPdf.target='_blank';aPdf.textContent='PDF';aPdf.className='boton boton-chico';
+    const aQr=document.createElement('a');aQr.href=`/api/admin/certificados/${encodeURIComponent(c.codigo)}/qr.png`;aQr.target='_blank';aQr.textContent='QR';aQr.className='boton boton-chico';
     const btnVerif=document.createElement('button');btnVerif.type='button';btnVerif.className='boton boton-secundario boton-chico';btnVerif.textContent='Verificar';btnVerif.addEventListener('click', async()=>{
       const vr=await fetch(`/api/certificados/verificar/${encodeURIComponent(c.codigo)}`);
       const jd=await vr.json().catch(()=>({}));
@@ -6348,8 +6359,35 @@ async function cargarCertEmitidos(opts = {}){
       }
       btnEnviar.disabled=false;
     });
-    cont.append(aPdf, btnVerif, btnEnviar, btnDel); tdAcc.appendChild(cont);
-    tr.append(tdCodigo,tdTipo,tdNombre,tdDni,tdDetalle,tdQR,tdHash,tdEmitido,tdEnvio,tdAcc); tbody.appendChild(tr);
+    cont.append(aPdf, aQr, btnVerif, btnEnviar, btnDel); tdAcc.appendChild(cont);
+    tr.append(tdCodigo,tdTipo,tdNombre,tdDni,tdEmitido,tdEnvio,tdExp,tdAcc); tbody.appendChild(tr);
+
+    // ── Fila de detalle (colapsable) ──
+    const trDet=document.createElement('tr');
+    trDet.className='fila-detalle';
+    trDet.dataset.codigo=c.codigo;
+    const tdDet=document.createElement('td');
+    tdDet.colSpan=8;
+    tdDet.className='celda-detalle';
+
+    const detTit=document.createElement('div'); detTit.className='detalle-titulo'; detTit.textContent='Detalle';
+    tdDet.appendChild(detTit);
+
+    const det=c.detalle||{};
+    let detalleTexto='—';
+    if(c.tipo==='asistente' && det.talleres) detalleTexto=det.talleres.map(t=>t.taller||t.nombre).join(', ');
+    else if(det.titulo) detalleTexto=det.titulo;
+
+    const detItem=document.createElement('div'); detItem.className='detalle-item'; detItem.textContent=detalleTexto; detItem.title=detalleTexto;
+    tdDet.appendChild(detItem);
+
+    if(c.hash_firma){
+      const hashItem=document.createElement('div'); hashItem.className='detalle-item';
+      hashItem.innerHTML = `<strong>Firma electrónica:</strong> <span style="font-family:monospace; font-size:0.78rem; word-break:break-all;">${escapeHtml(c.hash_firma)}</span>`;
+      tdDet.appendChild(hashItem);
+    }
+    trDet.appendChild(tdDet);
+    tbody.appendChild(trDet);
   }
 }
 
@@ -6386,6 +6424,14 @@ el('botonExpandirTodoAsistentes')?.addEventListener('click', ()=>{
 el('botonColapsarTodoAsistentes')?.addEventListener('click', ()=>{
   document.querySelectorAll('#tablaCertAsistentes tr.fila-detalle').forEach(r=>r.classList.remove('mostrar'));
   document.querySelectorAll('#tablaCertAsistentes .btn-expandir').forEach(b=>{b.textContent='▶';b.classList.remove('expandido');});
+});
+el('botonExpandirTodoCertEmitidos')?.addEventListener('click', ()=>{
+  document.querySelectorAll('#tablaCertEmitidos tr.fila-detalle').forEach(r=>r.classList.add('mostrar'));
+  document.querySelectorAll('#tablaCertEmitidos .btn-expandir').forEach(b=>{b.textContent='▼';b.classList.add('expandido');});
+});
+el('botonColapsarTodoCertEmitidos')?.addEventListener('click', ()=>{
+  document.querySelectorAll('#tablaCertEmitidos tr.fila-detalle').forEach(r=>r.classList.remove('mostrar'));
+  document.querySelectorAll('#tablaCertEmitidos .btn-expandir').forEach(b=>{b.textContent='▶';b.classList.remove('expandido');});
 });
 el('botonActualizarCertPonentes')?.addEventListener('click', cargarCertPonentesLista);
 el('buscarCertPonente')?.addEventListener('input', renderCertPonentes);
